@@ -103,6 +103,17 @@
     color:#fff;justify-content:center;padding-left:14px;letter-spacing:2px;font-size:1.1rem;
   }
   li.face::before{display:none}
+  li.down{
+    background:repeating-linear-gradient(45deg,var(--red) 0 12px,#d33a22 12px 24px);
+    color:#fff;letter-spacing:2px;cursor:pointer;
+  }
+  li.down::before{color:var(--ink)}
+  li.down.got{background:#e9e1cc !important;color:var(--ink);letter-spacing:0}
+  .timer{
+    margin:16px auto 0;width:max-content;background:var(--ink);color:var(--yellow);
+    padding:6px 16px;border-radius:999px;font-weight:700;font-size:1.05rem;
+  }
+  .timer:empty{display:none}
   li.flip{animation:flip .5s both}
   @keyframes flip{0%{transform:rotateX(90deg)}100%{transform:rotateX(0)}}
   .empty{text-align:center;opacity:.6;font-weight:500;margin-top:14px}
@@ -176,6 +187,7 @@
     <div class="countlabel" id="countlabel">answers in<small>waiting on the family…</small></div>
   </div>
 
+  <div class="timer" id="timer"></div>
   <ul id="list"></ul>
   <div class="empty" id="empty">No answers yet. Be the first!</div>
 
@@ -190,6 +202,7 @@
     <ol>
       <li>Announce a topic: a person, place or thing.</li>
       <li>Everyone secretly drops in an answer. Only the person who set the topic can flip 'em.</li>
+      <li>Answers stay face up for 1 minute, then flip back down for the rest of the round. Memorize fast!</li>
       <li>Someone starts by guessing who wrote one of the answers.</li>
       <li><b>Wrong?</b> It's now the turn of the person you guessed.</li>
       <li><b>Right?</b> That person joins your team, and your team keeps going.</li>
@@ -208,7 +221,7 @@ const BASE = 'https://ntfy.sh/' + TOPIC;
 
 const $ = id => document.getElementById(id);
 let DEV; try{ DEV = localStorage.getItem('dev') || (Math.random().toString(36).slice(2)+Date.now().toString(36)); localStorage.setItem('dev', DEV); }catch{ DEV = Math.random().toString(36).slice(2); }
-let state = { round:'start', answers:[], revealed:false, topic:'', topicBy:'', got:{} };
+let state = { round:'start', answers:[], revealed:false, revealedAt:0, topic:'', topicBy:'', got:{} };
 let lastCount = 0, lastRevealed = false, lastRound = null;
 
 function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
@@ -226,7 +239,7 @@ const EVENTS = new Map();
 function poll(){
   try{
     const events=[...EVENTS.values()].sort((a,b)=>a.time-b.time || (a.id<b.id?-1:1));
-    let round='start', answers=[], revealed=false, topic='', topicBy='', got={};
+    let round='start', answers=[], revealed=false, revealedAt=0, topic='', topicBy='', got={};
     for(const e of events){
       const m = e.message || '';
       if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; topic=''; topicBy=''; got={}; }
@@ -239,7 +252,7 @@ function poll(){
       else if(m.startsWith('G|')){ const i=m.indexOf('|',2); if(i>0 && m.slice(2,i)===round){ const id=m.slice(i+1); got[id]=!got[id]; } }
       else if(m.startsWith('V|')){
         const p=m.split('|'); // V|round|device — only the topic-setter's flip counts
-        if(p[1]===round && topicBy && p[2]===topicBy) revealed=true;
+        if(p[1]===round && topicBy && p[2]===topicBy && !revealed){ revealed=true; revealedAt=e.time; }
       }
       else if(m.startsWith('E|')){
         const p = m.split('|'); // E|round|id|text
@@ -252,7 +265,7 @@ function poll(){
         if(i>0 && m.slice(2,i)===round) answers.push({id:e.id, text:m.slice(i+1)});
       }
     }
-    state = {round, answers, revealed, topic, topicBy, got};
+    state = {round, answers, revealed, revealedAt, topic, topicBy, got};
     render();
   }catch(err){ console.error(err); }
 }
@@ -271,7 +284,11 @@ function connect(){
   };
 }
 function render(){
-  const {round, answers, revealed, topic, topicBy, got} = state;
+  const {round, answers, revealed, revealedAt, topic, topicBy, got} = state;
+  const SHOW_SECS = 60;
+  const secsLeft = revealed ? Math.max(0, Math.ceil(SHOW_SECS - (Date.now()/1000 - revealedAt))) : 0;
+  const faceUp = revealed && secsLeft > 0;
+  const flippedBack = revealed && !faceUp;
   const n = answers.length;
   // Stable shuffle so submission order doesn't give anyone away
   const sorted = [...answers].sort((a,b)=>hash(round+a.id)-hash(round+b.id));
@@ -282,13 +299,19 @@ function render(){
   $('countlabel').innerHTML = (n===1?'answer in':'answers in') +
     '<small>' + (revealed ? 'here they are!' : n ? 'face down until you flip' : 'waiting on the family…') + '</small>';
 
-  const justFlipped = revealed && !lastRevealed;
+  const justFlipped = faceUp && !lastRevealed;
+  $('timer').textContent = faceUp ? '⏱️ Flipping back in ' + secsLeft + 's' : flippedBack ? '🙈 Face down for good. Hope you remember!' : '';
   const ul = $('list'); ul.innerHTML='';
   sorted.forEach((a,i)=>{
     const li=document.createElement('li');
-    if(revealed){
+    if(flippedBack){
+      li.className='down' + (got[a.id]?' got':'');
+      li.dataset.n = i+1;
+      li.textContent = got[a.id] ? 'Answer #' + (i+1) : '? ? ?';
+      li.onclick = ()=>toggleGot(a, i+1);
+    }else if(faceUp){
       li.className='c'+(i%5) + ' revealed' + (got[a.id]?' got':'') + (justFlipped?' flip':'');
-      li.onclick = ()=>toggleGot(a);
+      li.onclick = ()=>toggleGot(a, i+1);
       li.style.animationDelay = (i*0.12)+'s';
       li.dataset.n = i+1;
       li.textContent = a.text;
@@ -336,7 +359,7 @@ function render(){
   else if($('msg').textContent.startsWith('Connection')) $('msg').textContent='';
 
   $('roominfo').textContent = 'Room ' + ROOM;
-  lastCount = n; lastRevealed = revealed; lastRound = round;
+  lastCount = n; lastRevealed = faceUp || flippedBack; lastRound = round;
 }
 
 $('submit').onclick = async ()=>{
@@ -352,9 +375,10 @@ $('submit').onclick = async ()=>{
   }catch{ $('msg').textContent='Didn\'t go through. Wait 10 seconds and try again.'; $('submit').disabled=false; }
 };
 
-async function toggleGot(a){
+async function toggleGot(a, num){
   const on = !state.got[a.id];
-  if(!confirm(on ? 'Cross off "' + a.text + '" as guessed?' : 'Un-cross "' + a.text + '"?')) return;
+  const label = 'answer #' + num;
+  if(!confirm(on ? 'Cross off ' + label + ' as guessed?' : 'Un-cross ' + label + '?')) return;
   await post('G|' + state.round + '|' + a.id); poll();
 }
 
@@ -403,9 +427,10 @@ $('newround').onclick = async ()=>{
 
 connect();
 poll();
+setInterval(()=>{ if(state.revealed) render(); }, 1000);
 
 // Auto-update: when a new version is published, reload by itself (unless you're mid-typing)
-const BUILD = '1795743201';
+const BUILD = '1795744205';
 async function checkUpdate(){
   try{
     const r = await fetch(location.pathname + '?v=' + Date.now(), { cache:'no-store' });
