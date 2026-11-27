@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e8452c">
+<title>The Name Game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --red:#e8452c; --yellow:#ffc93c; --blue:#2d7dd2; --green:#3bb273; --purple:#8e5bd8;
+    --ink:#2b1d12; --cream:#fff4dc; --board:#1f8a5b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0}
+  body{
+    font-family:'Fredoka','Arial Rounded MT Bold','Trebuchet MS',system-ui,sans-serif;
+    color:var(--ink);min-height:100vh;
+    background:
+      repeating-conic-gradient(#1c7d52 0 25%, var(--board) 0 50%) 0 0/48px 48px;
+    padding:18px 14px calc(28px + env(safe-area-inset-bottom));
+    display:flex;justify-content:center;
+  }
+  .board{
+    width:100%;max-width:440px;background:var(--cream);
+    border:5px solid var(--ink);border-radius:26px;
+    box-shadow:0 8px 0 var(--ink);padding:0 18px 22px;position:relative;overflow:hidden;
+  }
+  /* checkered rim like a game board edge */
+  .board::before{
+    content:"";position:absolute;inset:0 0 auto 0;height:14px;
+    background:repeating-linear-gradient(90deg,var(--red) 0 28px,var(--yellow) 28px 56px,var(--blue) 56px 84px,var(--green) 84px 112px,var(--purple) 112px 140px);
+    border-bottom:4px solid var(--ink);
+  }
+  header{text-align:center;padding-top:30px}
+  .title{
+    margin:0;font-size:2.6rem;line-height:1;font-weight:700;letter-spacing:.5px;
+    color:var(--yellow);
+    -webkit-text-stroke:2.5px var(--ink);paint-order:stroke fill;
+    text-shadow:0 5px 0 var(--ink);
+    transform:rotate(-2deg);
+  }
+  .title span{color:var(--red)}
+  .tag{
+    display:inline-block;margin-top:14px;background:var(--blue);color:#fff;
+    padding:5px 14px;border-radius:999px;border:3px solid var(--ink);
+    font-size:.9rem;font-weight:600;box-shadow:0 3px 0 var(--ink);
+  }
+  .dice{font-size:1.6rem;margin-top:4px}
+
+  .panel{
+    margin-top:20px;background:#fff;border:4px solid var(--ink);border-radius:18px;
+    padding:14px;box-shadow:0 5px 0 var(--ink);
+  }
+  label{display:block;font-weight:700;font-size:1.05rem;margin-bottom:8px}
+  textarea{
+    width:100%;font-family:inherit;font-size:1.2rem;font-weight:500;padding:12px;
+    border-radius:12px;border:3px solid var(--ink);background:var(--cream);color:var(--ink);
+    resize:none;min-height:78px;outline:none;
+  }
+  textarea:focus{background:#fffbea;border-color:var(--blue)}
+  .btn{
+    font-family:inherit;font-size:1.15rem;font-weight:700;letter-spacing:.3px;
+    border:4px solid var(--ink);border-radius:16px;padding:14px 12px;cursor:pointer;
+    box-shadow:0 6px 0 var(--ink);transition:transform .06s, box-shadow .06s;color:var(--ink);
+    width:100%;
+  }
+  .btn:active{transform:translateY(5px);box-shadow:0 1px 0 var(--ink)}
+  .go{background:var(--green);color:#fff;margin-top:14px;font-size:1.3rem;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+  .go:disabled{background:#cfc6b0;color:#7a6d5a;text-shadow:none;box-shadow:0 3px 0 var(--ink);transform:none}
+  .msg{min-height:1.4em;text-align:center;font-weight:600;margin-top:10px;color:var(--red)}
+
+  .scorebar{
+    margin-top:22px;display:flex;align-items:center;justify-content:center;gap:12px;
+  }
+  .counter{
+    width:74px;height:74px;border-radius:50%;background:var(--red);color:#fff;
+    border:4px solid var(--ink);box-shadow:0 5px 0 var(--ink);
+    display:flex;align-items:center;justify-content:center;font-size:2.1rem;font-weight:700;
+    text-shadow:0 2px 0 rgba(0,0,0,.3);
+  }
+  .counter.bump{animation:bump .35s}
+  @keyframes bump{50%{transform:scale(1.18) rotate(8deg)}}
+  .countlabel{font-size:1.25rem;font-weight:700;line-height:1.1}
+  .countlabel small{display:block;font-size:.85rem;font-weight:500;opacity:.7}
+
+  ul{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:12px}
+  li{
+    border:4px solid var(--ink);border-radius:14px;padding:14px 14px 14px 54px;
+    font-size:1.2rem;font-weight:600;word-wrap:break-word;position:relative;
+    box-shadow:0 5px 0 var(--ink);min-height:58px;display:flex;align-items:center;
+  }
+  li::before{
+    content:attr(data-n);position:absolute;left:10px;top:50%;transform:translateY(-50%);
+    width:32px;height:32px;border-radius:50%;background:#fff;border:3px solid var(--ink);
+    display:flex;align-items:center;justify-content:center;font-size:1rem;font-weight:700;
+  }
+  li.c0{background:var(--yellow)} li.c1{background:#8fc1f2} li.c2{background:#ff9d8a}
+  li.c3{background:#8fe0b3} li.c4{background:#c9adf2}
+  li.face{
+    background:repeating-linear-gradient(45deg,var(--red) 0 12px,#d33a22 12px 24px);
+    color:#fff;justify-content:center;padding-left:14px;letter-spacing:2px;font-size:1.1rem;
+  }
+  li.face::before{display:none}
+  li.flip{animation:flip .5s both}
+  @keyframes flip{0%{transform:rotateX(90deg)}100%{transform:rotateX(0)}}
+  .empty{text-align:center;opacity:.6;font-weight:500;margin-top:14px}
+
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
+  .reveal{background:var(--yellow)}
+  .reveal.done{background:#cfc6b0}
+  .reset{background:var(--blue);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+  .room{text-align:center;margin-top:18px;font-size:.8rem;opacity:.55}
+</style>
+</head>
+<body>
+<main class="board">
+  <header>
+    <h1 class="title">The <span>Name</span> Game</h1>
+    <div class="dice">🎲 🎲</div>
+    <div class="tag">Secret answers • No names attached</div>
+  </header>
+
+  <section class="panel">
+    <label for="answer">Your secret answer</label>
+    <textarea id="answer" placeholder="Type it here…" maxlength="200" autocomplete="off"></textarea>
+    <button class="btn go" id="submit">Drop it in! 🎯</button>
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <div class="scorebar">
+    <div class="counter" id="counter">0</div>
+    <div class="countlabel" id="countlabel">answers in<small>waiting on the family…</small></div>
+  </div>
+
+  <ul id="list"></ul>
+  <div class="empty" id="empty">No answers yet. Be the first!</div>
+
+  <div class="controls">
+    <button class="btn reveal" id="reveal">Flip 'em! 👀</button>
+    <button class="btn reset" id="newround">Wipe board 🔄</button>
+  </div>
+  <div class="room" id="roominfo"></div>
+</main>
+
+<script>
+// Shared storage: ntfy.sh public pub/sub (no account). Messages carry no names.
+const params = new URLSearchParams(location.search);
+const ROOM = (params.get('room') || '317a1981c345').replace(/[^a-zA-Z0-9_-]/g,'');
+const TOPIC = 'anon-answers-' + ROOM;
+const BASE = 'https://ntfy.sh/' + TOPIC;
+
+const $ = id => document.getElementById(id);
+let state = { round:'start', answers:[], revealed:false };
+let lastCount = 0, lastRevealed = false, lastRound = null;
+
+function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+
+async function post(text){
+  const r = await fetch(BASE, { method:'POST', body:text });
+  if(!r.ok) throw new Error('post failed');
+}
+
+async function poll(){
+  try{
+    const r = await fetch(BASE + '/json?poll=1&since=all', { cache:'no-store' });
+    const txt = await r.text();
+    const events = txt.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}})
+      .filter(e=>e && e.event==='message').sort((a,b)=>a.time-b.time);
+    let round='start', answers=[], revealed=false;
+    for(const e of events){
+      const m = e.message || '';
+      if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; }
+      else if(m.startsWith('V|')){ if(m.slice(2)===round) revealed=true; }
+      else if(m.startsWith('A|')){
+        const i = m.indexOf('|',2);
+        if(i>0 && m.slice(2,i)===round) answers.push({id:e.id, text:m.slice(i+1)});
+      }
+    }
+    state = {round, answers, revealed};
+    render();
+  }catch(err){ $('msg').textContent='Connection hiccup, retrying…'; }
+}
+
+function render(){
+  const {round, answers, revealed} = state;
+  const n = answers.length;
+  // Stable shuffle so submission order doesn't give anyone away
+  const sorted = [...answers].sort((a,b)=>hash(round+a.id)-hash(round+b.id));
+
+  const counter = $('counter');
+  counter.textContent = n;
+  if(n !== lastCount){ counter.classList.remove('bump'); void counter.offsetWidth; counter.classList.add('bump'); }
+  $('countlabel').innerHTML = (n===1?'answer in':'answers in') +
+    '<small>' + (revealed ? 'here they are!' : n ? 'face down until you flip' : 'waiting on the family…') + '</small>';
+
+  const justFlipped = revealed && !lastRevealed;
+  const ul = $('list'); ul.innerHTML='';
+  sorted.forEach((a,i)=>{
+    const li=document.createElement('li');
+    if(revealed){
+      li.className='c'+(i%5) + (justFlipped?' flip':'');
+      li.style.animationDelay = (i*0.12)+'s';
+      li.dataset.n = i+1;
+      li.textContent = a.text;
+    }else{
+      li.className='face';
+      li.textContent='? ? ?';
+    }
+    ul.appendChild(li);
+  });
+  $('empty').style.display = n ? 'none' : 'block';
+
+  const done = localStorage.getItem('sent:'+TOPIC+':'+round);
+  $('submit').disabled = !!done;
+  $('submit').textContent = done ? 'You\'re in! ✅' : 'Drop it in! 🎯';
+  $('answer').disabled = !!done;
+  $('answer').placeholder = done ? 'Wait for the next round…' : 'Type it here…';
+
+  const rv = $('reveal');
+  rv.textContent = revealed ? 'Flipped! 🎉' : 'Flip \'em! 👀';
+  rv.classList.toggle('done', revealed);
+
+  if(lastRound !== null && round !== lastRound){ $('msg').textContent='Fresh board, new round! 🎲'; }
+  else if($('msg').textContent.startsWith('Connection')) $('msg').textContent='';
+
+  $('roominfo').textContent = 'Room ' + ROOM;
+  lastCount = n; lastRevealed = revealed; lastRound = round;
+}
+
+$('submit').onclick = async ()=>{
+  const t = $('answer').value.trim();
+  if(!t){ $('msg').textContent='Type something first!'; return; }
+  $('submit').disabled = true;
+  try{
+    await post('A|' + state.round + '|' + t);
+    localStorage.setItem('sent:'+TOPIC+':'+state.round,'1');
+    $('answer').value=''; $('msg').textContent='Got it! Your secret is safe. 🤫';
+    poll();
+  }catch{ $('msg').textContent='Didn\'t go through, try again.'; $('submit').disabled=false; }
+};
+
+$('reveal').onclick = async ()=>{
+  if(state.revealed) return;
+  if(!confirm('Flip all the answers face up for everyone?')) return;
+  await post('V|' + state.round); poll();
+};
+
+$('newround').onclick = async ()=>{
+  if(!confirm('Wipe the board and start a new round for everyone?')) return;
+  await post('R|' + Date.now().toString(36)); poll();
+};
+
+poll();
+setInterval(poll, 2500);
+</script>
+</body>
+</html>
