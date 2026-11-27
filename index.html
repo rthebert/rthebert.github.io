@@ -221,7 +221,7 @@ const BASE = 'https://ntfy.sh/' + TOPIC;
 
 const $ = id => document.getElementById(id);
 let DEV; try{ DEV = localStorage.getItem('dev') || (Math.random().toString(36).slice(2)+Date.now().toString(36)); localStorage.setItem('dev', DEV); }catch{ DEV = Math.random().toString(36).slice(2); }
-let state = { round:'start', answers:[], revealed:false, revealedAt:0, topic:'', topicBy:'', got:{} };
+let state = { round:'start', answers:[], revealed:false, revealedAt:0, flipId:'', topic:'', topicBy:'', got:{} };
 let lastCount = 0, lastRevealed = false, lastRound = null;
 
 function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
@@ -239,7 +239,7 @@ const EVENTS = new Map();
 function poll(){
   try{
     const events=[...EVENTS.values()].sort((a,b)=>a.time-b.time || (a.id<b.id?-1:1));
-    let round='start', answers=[], revealed=false, revealedAt=0, topic='', topicBy='', got={};
+    let round='start', answers=[], revealed=false, revealedAt=0, flipId='', topic='', topicBy='', got={};
     for(const e of events){
       const m = e.message || '';
       if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; topic=''; topicBy=''; got={}; }
@@ -252,7 +252,7 @@ function poll(){
       else if(m.startsWith('G|')){ const i=m.indexOf('|',2); if(i>0 && m.slice(2,i)===round){ const id=m.slice(i+1); got[id]=!got[id]; } }
       else if(m.startsWith('V|')){
         const p=m.split('|'); // V|round|device — only the topic-setter's flip counts
-        if(p[1]===round && topicBy && p[2]===topicBy && !revealed){ revealed=true; revealedAt=e.time; }
+        if(p[1]===round && topicBy && p[2]===topicBy && !revealed){ revealed=true; revealedAt=e.time; flipId=e.id; }
       }
       else if(m.startsWith('E|')){
         const p = m.split('|'); // E|round|id|text
@@ -265,7 +265,7 @@ function poll(){
         if(i>0 && m.slice(2,i)===round) answers.push({id:e.id, text:m.slice(i+1)});
       }
     }
-    state = {round, answers, revealed, revealedAt, topic, topicBy, got};
+    state = {round, answers, revealed, revealedAt, flipId, topic, topicBy, got};
     render();
   }catch(err){ console.error(err); }
 }
@@ -291,7 +291,10 @@ function render(){
   const flippedBack = revealed && !faceUp;
   const n = answers.length;
   // Stable shuffle so submission order doesn't give anyone away
-  const sorted = [...answers].sort((a,b)=>hash(round+a.id)-hash(round+b.id));
+  // Shuffle decided at the moment of the flip (same for everyone), never the entry order
+  const seed = round + '|' + (state.flipId || 'pre');
+  const sorted = [...answers].sort((a,b)=>hash(seed+a.id)-hash(seed+b.id));
+  if(sorted.length>1 && sorted.every((a,k)=>a===answers[k])) sorted.push(sorted.shift());
 
   const counter = $('counter');
   counter.textContent = n;
@@ -430,7 +433,7 @@ poll();
 setInterval(()=>{ if(state.revealed) render(); }, 1000);
 
 // Auto-update: when a new version is published, reload by itself (unless you're mid-typing)
-const BUILD = '1795744210';
+const BUILD = '1795744245';
 async function checkUpdate(){
   try{
     const r = await fetch(location.pathname + '?v=' + Date.now(), { cache:'no-store' });
