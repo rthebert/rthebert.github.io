@@ -253,11 +253,6 @@ function render(){
   const left = answers.filter(a=>!got[a.id]).length;
   $('hint').textContent = revealed && n ? (left ? left + ' of ' + n + ' still a mystery • tap an answer once its owner is guessed' : '🏆 All owners guessed! Wipe the board for the next round.') : '';
 
-  const done = localStorage.getItem('sent:'+TOPIC+':'+round);
-  $('submit').disabled = !!done;
-  $('submit').textContent = done ? 'You\'re in! ✅' : 'Drop it in! 🎯';
-  $('answer').disabled = !!done;
-  $('answer').placeholder = done ? 'Wait for the next round…' : 'Type it here…';
 
   const rv = $('reveal');
   rv.textContent = revealed ? 'Flipped! 🎉' : 'Flip \'em! 👀';
@@ -276,8 +271,8 @@ $('submit').onclick = async ()=>{
   $('submit').disabled = true;
   try{
     await post('A|' + state.round + '|' + t);
-    localStorage.setItem('sent:'+TOPIC+':'+state.round,'1');
     $('answer').value=''; $('msg').textContent='Got it! Your secret is safe. 🤫';
+    $('submit').disabled=false;
     poll();
   }catch{ $('msg').textContent='Didn\'t go through, try again.'; $('submit').disabled=false; }
 };
