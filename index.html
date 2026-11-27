@@ -221,12 +221,11 @@ async function post(text){
 function mineKey(round){ return 'mine:'+TOPIC+':'+round; }
 function getMine(round){ try{ return JSON.parse(localStorage.getItem(mineKey(round))||'[]'); }catch{ return []; } }
 
-async function poll(){
+// Live connection (one per phone) instead of rapid polling, to stay under ntfy.sh rate limits
+const EVENTS = new Map();
+function poll(){
   try{
-    const r = await fetch(BASE + '/json?poll=1&since=all', { cache:'no-store' });
-    const txt = await r.text();
-    const events = txt.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}})
-      .filter(e=>e && e.event==='message').sort((a,b)=>a.time-b.time);
+    const events=[...EVENTS.values()].sort((a,b)=>a.time-b.time || (a.id<b.id?-1:1));
     let round='start', answers=[], revealed=false, topic='', topicBy='', got={};
     for(const e of events){
       const m = e.message || '';
@@ -255,9 +254,22 @@ async function poll(){
     }
     state = {round, answers, revealed, topic, topicBy, got};
     render();
-  }catch(err){ $('msg').textContent='Connection hiccup, retrying…'; }
+  }catch(err){ console.error(err); }
 }
-
+let es, failures=0;
+function connect(){
+  if(es) es.close();
+  es = new EventSource(BASE + '/sse?since=all');
+  es.onmessage = ev=>{
+    try{ const e=JSON.parse(ev.data); if(e.event==='message'){ EVENTS.set(e.id,e); failures=0; if($('msg').textContent.startsWith('Connection')) $('msg').textContent=''; poll(); } }catch{}
+  };
+  es.onopen = ()=>{ failures=0; };
+  es.onerror = ()=>{
+    failures++;
+    if(failures>2) $('msg').textContent='Connection hiccup, reconnecting…';
+    if(es.readyState===2){ setTimeout(connect, 5000); }
+  };
+}
 function render(){
   const {round, answers, revealed, topic, topicBy, got} = state;
   const n = answers.length;
@@ -337,7 +349,7 @@ $('submit').onclick = async ()=>{
     $('answer').value=''; $('msg').textContent='Got it! Your secret is safe. 🤫';
     $('submit').disabled=false;
     poll();
-  }catch{ $('msg').textContent='Didn\'t go through, try again.'; $('submit').disabled=false; }
+  }catch{ $('msg').textContent='Didn\'t go through. Wait 10 seconds and try again.'; $('submit').disabled=false; }
 };
 
 async function toggleGot(a){
@@ -389,11 +401,11 @@ $('newround').onclick = async ()=>{
   await post('R|' + Date.now().toString(36)); poll();
 };
 
+connect();
 poll();
-setInterval(poll, 2500);
 
 // Auto-update: when a new version is published, reload by itself (unless you're mid-typing)
-const BUILD = '1795743117';
+const BUILD = '1795743201';
 async function checkUpdate(){
   try{
     const r = await fetch(location.pathname + '?v=' + Date.now(), { cache:'no-store' });
