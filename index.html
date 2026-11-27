@@ -297,7 +297,7 @@ function render(){
   counter.textContent = n;
   if(n !== lastCount){ counter.classList.remove('bump'); void counter.offsetWidth; counter.classList.add('bump'); }
   $('countlabel').innerHTML = (n===1?'answer in':'answers in') +
-    '<small>' + (revealed ? 'here they are!' : n ? 'face down until you flip' : 'waiting on the family…') + '</small>';
+    '<small>' + (faceUp ? 'here they are!' : flippedBack ? 'face down for good' : n ? 'face down until you flip' : 'waiting on the family…') + '</small>';
 
   const justFlipped = faceUp && !lastRevealed;
   $('timer').textContent = faceUp ? '⏱️ Flipping back in ' + secsLeft + 's' : flippedBack ? '🙈 Face down for good. Hope you remember!' : '';
@@ -430,7 +430,7 @@ poll();
 setInterval(()=>{ if(state.revealed) render(); }, 1000);
 
 // Auto-update: when a new version is published, reload by itself (unless you're mid-typing)
-const BUILD = '1795744205';
+const BUILD = '1795744210';
 async function checkUpdate(){
   try{
     const r = await fetch(location.pathname + '?v=' + Date.now(), { cache:'no-store' });
