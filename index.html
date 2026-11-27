@@ -189,7 +189,7 @@
     <summary>📜 How to play</summary>
     <ol>
       <li>Announce a topic: a person, place or thing.</li>
-      <li>Everyone secretly drops in an answer, then flip 'em.</li>
+      <li>Everyone secretly drops in an answer. Only the person who set the topic can flip 'em.</li>
       <li>Someone starts by guessing who wrote one of the answers.</li>
       <li><b>Wrong?</b> It's now the turn of the person you guessed.</li>
       <li><b>Right?</b> That person joins your team, and your team keeps going.</li>
@@ -207,7 +207,8 @@ const TOPIC = 'anon-answers-' + ROOM;
 const BASE = 'https://ntfy.sh/' + TOPIC;
 
 const $ = id => document.getElementById(id);
-let state = { round:'start', answers:[], revealed:false, topic:'', got:{} };
+let DEV; try{ DEV = localStorage.getItem('dev') || (Math.random().toString(36).slice(2)+Date.now().toString(36)); localStorage.setItem('dev', DEV); }catch{ DEV = Math.random().toString(36).slice(2); }
+let state = { round:'start', answers:[], revealed:false, topic:'', topicBy:'', got:{} };
 let lastCount = 0, lastRevealed = false, lastRound = null;
 
 function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
@@ -226,13 +227,21 @@ async function poll(){
     const txt = await r.text();
     const events = txt.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}})
       .filter(e=>e && e.event==='message').sort((a,b)=>a.time-b.time);
-    let round='start', answers=[], revealed=false, topic='', got={};
+    let round='start', answers=[], revealed=false, topic='', topicBy='', got={};
     for(const e of events){
       const m = e.message || '';
-      if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; topic=''; got={}; }
-      else if(m.startsWith('T|')){ const i=m.indexOf('|',2); if(i>0 && m.slice(2,i)===round) topic=m.slice(i+1); }
+      if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; topic=''; topicBy=''; got={}; }
+      else if(m.startsWith('T|')){
+        const p=m.split('|'); // T|round|device|topic
+        if(p[1]===round && !revealed){
+          if(p.length>=4){ topicBy=p[2]; topic=p.slice(3).join('|'); } else { topicBy=''; topic=p[2]||''; }
+        }
+      }
       else if(m.startsWith('G|')){ const i=m.indexOf('|',2); if(i>0 && m.slice(2,i)===round){ const id=m.slice(i+1); got[id]=!got[id]; } }
-      else if(m.startsWith('V|')){ if(m.slice(2)===round) revealed=true; }
+      else if(m.startsWith('V|')){
+        const p=m.split('|'); // V|round|device — only the topic-setter's flip counts
+        if(p[1]===round && topicBy && p[2]===topicBy) revealed=true;
+      }
       else if(m.startsWith('E|')){
         const p = m.split('|'); // E|round|id|text
         if(p.length>=4 && p[1]===round && !revealed){
@@ -244,13 +253,13 @@ async function poll(){
         if(i>0 && m.slice(2,i)===round) answers.push({id:e.id, text:m.slice(i+1)});
       }
     }
-    state = {round, answers, revealed, topic, got};
+    state = {round, answers, revealed, topic, topicBy, got};
     render();
   }catch(err){ $('msg').textContent='Connection hiccup, retrying…'; }
 }
 
 function render(){
-  const {round, answers, revealed, topic, got} = state;
+  const {round, answers, revealed, topic, topicBy, got} = state;
   const n = answers.length;
   // Stable shuffle so submission order doesn't give anyone away
   const sorted = [...answers].sort((a,b)=>hash(round+a.id)-hash(round+b.id));
@@ -306,8 +315,10 @@ function render(){
 
 
   const rv = $('reveal');
-  rv.textContent = revealed ? 'Flipped! 🎉' : 'Flip \'em! 👀';
-  rv.classList.toggle('done', revealed);
+  const isHost = topicBy && topicBy===DEV;
+  rv.textContent = revealed ? 'Flipped! 🎉' : !topicBy ? 'Set a topic first' : isHost ? 'Flip \'em! 👀' : '🔒 Topic-setter flips';
+  rv.classList.toggle('done', revealed || !isHost);
+  rv.disabled = revealed || !isHost;
 
   if(lastRound !== null && round !== lastRound){ $('msg').textContent='Fresh board, new round! 🎲'; }
   else if($('msg').textContent.startsWith('Connection')) $('msg').textContent='';
@@ -352,7 +363,7 @@ $('ideabtn').onclick = ()=>{
   const box=$('ideas'); box.innerHTML='';
   for(const t of nextTopics(5)){
     const b=document.createElement('button'); b.className='chip'; b.textContent=t;
-    b.onclick = async ()=>{ await post('T|' + state.round + '|' + t); box.innerHTML=''; $('ideabtn').textContent='🎲 Give me 5 topic ideas'; poll(); };
+    b.onclick = async ()=>{ await post('T|' + state.round + '|' + DEV + '|' + t); box.innerHTML=''; $('ideabtn').textContent='🎲 Give me 5 topic ideas'; poll(); };
     box.appendChild(b);
   }
   const note=document.createElement('div'); note.className='ideanote'; note.textContent='Tap one to make it the topic for everyone';
@@ -361,15 +372,16 @@ $('ideabtn').onclick = ()=>{
 };
 
 $('topic').onclick = async ()=>{
+  if(state.revealed){ $('msg').textContent='Topic is locked after the flip.'; return; }
   const t = prompt('Topic for this round (person, place or thing):', state.topic || '');
   if(t===null) return;
-  await post('T|' + state.round + '|' + t.trim()); poll();
+  await post('T|' + state.round + '|' + DEV + '|' + t.trim()); poll();
 };
 
 $('reveal').onclick = async ()=>{
-  if(state.revealed) return;
+  if(state.revealed || state.topicBy!==DEV) return;
   if(!confirm('Flip all the answers face up for everyone?')) return;
-  await post('V|' + state.round); poll();
+  await post('V|' + state.round + '|' + DEV); poll();
 };
 
 $('newround').onclick = async ()=>{
