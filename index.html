@@ -111,6 +111,25 @@
   .reveal{background:var(--yellow)}
   .reveal.done{background:#cfc6b0}
   .reset{background:var(--blue);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.25)}
+  .topic{
+    margin-top:20px;background:var(--purple);color:#fff;border:4px solid var(--ink);border-radius:18px;
+    padding:12px 14px;box-shadow:0 5px 0 var(--ink);text-align:center;cursor:pointer;
+  }
+  .topic small{display:block;font-size:.8rem;font-weight:600;opacity:.85;letter-spacing:1px;text-transform:uppercase}
+  .topic b{display:block;font-size:1.6rem;line-height:1.15;margin-top:2px;text-shadow:0 2px 0 rgba(0,0,0,.3)}
+  .topic em{display:block;font-style:normal;font-size:.8rem;opacity:.8;margin-top:4px}
+  li.revealed{cursor:pointer}
+  li.got{opacity:.55;text-decoration:line-through;text-decoration-thickness:3px;background:#e9e1cc !important}
+  li.got::after{
+    content:"GUESSED";position:absolute;right:10px;top:50%;transform:translateY(-50%) rotate(-10deg);
+    border:3px solid var(--red);color:var(--red);font-size:.75rem;font-weight:700;padding:2px 6px;border-radius:6px;
+    text-decoration:none;background:#fff;opacity:1;
+  }
+  .hint{text-align:center;font-size:.85rem;opacity:.7;margin-top:10px}
+  details.rules{margin-top:20px;background:#fff;border:4px solid var(--ink);border-radius:16px;padding:10px 14px;box-shadow:0 4px 0 var(--ink)}
+  details.rules summary{font-weight:700;font-size:1.05rem;cursor:pointer}
+  details.rules ol{margin:10px 0 4px;padding-left:20px;font-size:.98rem;line-height:1.4}
+  details.rules li{all:revert}
   .room{text-align:center;margin-top:18px;font-size:.8rem;opacity:.55}
 </style>
 </head>
@@ -121,6 +140,8 @@
     <div class="dice">🎲 🎲</div>
     <div class="tag">Secret answers • No names attached</div>
   </header>
+
+  <div class="topic" id="topic"><small>This round's topic</small><b id="topictext">Tap to set the topic</b><em>Person, place or thing</em></div>
 
   <section class="panel">
     <label for="answer">Your secret answer</label>
@@ -137,10 +158,23 @@
   <ul id="list"></ul>
   <div class="empty" id="empty">No answers yet. Be the first!</div>
 
+  <div class="hint" id="hint"></div>
+
   <div class="controls">
     <button class="btn reveal" id="reveal">Flip 'em! 👀</button>
     <button class="btn reset" id="newround">Wipe board 🔄</button>
   </div>
+  <details class="rules">
+    <summary>📜 How to play</summary>
+    <ol>
+      <li>Announce a topic: a person, place or thing.</li>
+      <li>Everyone secretly drops in an answer, then flip 'em.</li>
+      <li>Someone starts by guessing who wrote one of the answers.</li>
+      <li><b>Wrong?</b> It's now the turn of the person you guessed.</li>
+      <li><b>Right?</b> That person joins your team, and your team keeps going.</li>
+      <li>Tap an answer to cross it off once its owner is guessed. Play on until every answer is crossed off.</li>
+    </ol>
+  </details>
   <div class="room" id="roominfo"></div>
 </main>
 
@@ -152,7 +186,7 @@ const TOPIC = 'anon-answers-' + ROOM;
 const BASE = 'https://ntfy.sh/' + TOPIC;
 
 const $ = id => document.getElementById(id);
-let state = { round:'start', answers:[], revealed:false };
+let state = { round:'start', answers:[], revealed:false, topic:'', got:{} };
 let lastCount = 0, lastRevealed = false, lastRound = null;
 
 function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
@@ -168,23 +202,25 @@ async function poll(){
     const txt = await r.text();
     const events = txt.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch{return null}})
       .filter(e=>e && e.event==='message').sort((a,b)=>a.time-b.time);
-    let round='start', answers=[], revealed=false;
+    let round='start', answers=[], revealed=false, topic='', got={};
     for(const e of events){
       const m = e.message || '';
-      if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; }
+      if(m.startsWith('R|')){ round=m.slice(2); answers=[]; revealed=false; topic=''; got={}; }
+      else if(m.startsWith('T|')){ const i=m.indexOf('|',2); if(i>0 && m.slice(2,i)===round) topic=m.slice(i+1); }
+      else if(m.startsWith('G|')){ const i=m.indexOf('|',2); if(i>0 && m.slice(2,i)===round){ const id=m.slice(i+1); got[id]=!got[id]; } }
       else if(m.startsWith('V|')){ if(m.slice(2)===round) revealed=true; }
       else if(m.startsWith('A|')){
         const i = m.indexOf('|',2);
         if(i>0 && m.slice(2,i)===round) answers.push({id:e.id, text:m.slice(i+1)});
       }
     }
-    state = {round, answers, revealed};
+    state = {round, answers, revealed, topic, got};
     render();
   }catch(err){ $('msg').textContent='Connection hiccup, retrying…'; }
 }
 
 function render(){
-  const {round, answers, revealed} = state;
+  const {round, answers, revealed, topic, got} = state;
   const n = answers.length;
   // Stable shuffle so submission order doesn't give anyone away
   const sorted = [...answers].sort((a,b)=>hash(round+a.id)-hash(round+b.id));
@@ -200,7 +236,8 @@ function render(){
   sorted.forEach((a,i)=>{
     const li=document.createElement('li');
     if(revealed){
-      li.className='c'+(i%5) + (justFlipped?' flip':'');
+      li.className='c'+(i%5) + ' revealed' + (got[a.id]?' got':'') + (justFlipped?' flip':'');
+      li.onclick = ()=>toggleGot(a);
       li.style.animationDelay = (i*0.12)+'s';
       li.dataset.n = i+1;
       li.textContent = a.text;
@@ -211,6 +248,9 @@ function render(){
     ul.appendChild(li);
   });
   $('empty').style.display = n ? 'none' : 'block';
+  $('topictext').textContent = topic || 'Tap to set the topic';
+  const left = answers.filter(a=>!got[a.id]).length;
+  $('hint').textContent = revealed && n ? (left ? left + ' of ' + n + ' still a mystery • tap an answer once its owner is guessed' : '🏆 All owners guessed! Wipe the board for the next round.') : '';
 
   const done = localStorage.getItem('sent:'+TOPIC+':'+round);
   $('submit').disabled = !!done;
@@ -239,6 +279,18 @@ $('submit').onclick = async ()=>{
     $('answer').value=''; $('msg').textContent='Got it! Your secret is safe. 🤫';
     poll();
   }catch{ $('msg').textContent='Didn\'t go through, try again.'; $('submit').disabled=false; }
+};
+
+async function toggleGot(a){
+  const on = !state.got[a.id];
+  if(!confirm(on ? 'Cross off "' + a.text + '" as guessed?' : 'Un-cross "' + a.text + '"?')) return;
+  await post('G|' + state.round + '|' + a.id); poll();
+}
+
+$('topic').onclick = async ()=>{
+  const t = prompt('Topic for this round (person, place or thing):', state.topic || '');
+  if(t===null) return;
+  await post('T|' + state.round + '|' + t.trim()); poll();
 };
 
 $('reveal').onclick = async ()=>{
