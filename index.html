@@ -391,6 +391,21 @@ $('newround').onclick = async ()=>{
 
 poll();
 setInterval(poll, 2500);
+
+// Auto-update: when a new version is published, reload by itself (unless you're mid-typing)
+const BUILD = '1795743117';
+async function checkUpdate(){
+  try{
+    const r = await fetch(location.pathname + '?v=' + Date.now(), { cache:'no-store' });
+    const html = await r.text();
+    const m = html.match(/const BUILD = '(\w+)'/);
+    if(m && m[1] !== BUILD && m[1] !== '__BUILD__'){
+      if($('answer').value.trim() || document.activeElement===$('answer')){ $('msg').textContent='New version ready, it\'ll load after you submit.'; return; }
+      location.reload();
+    }
+  }catch{}
+}
+setInterval(checkUpdate, 30000);
 </script>
 </body>
 </html>
